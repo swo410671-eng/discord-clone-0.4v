@@ -157,22 +157,36 @@ function loadVoiceList(channel) {
   });
 }
 
-// ===== БЕЗОПАСНЫЙ ЗАХВАТ МИКРОФОНА =====
+// ===== ОБХОДНОЙ ЗАХВАТ МИКРОФОНА (ХАК ДЛЯ FIREFOX) =====
 async function getMicrophone() {
-  // Если поток уже есть, просто возвращаем его
-  if (localStream && localStream.active) return localStream;
-  
+  if (localStream) return localStream;
+
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    localStream = stream;
-    return stream;
+    // Стандартный путь
+    localStream = await navigator.mediaDevices.getUserMedia({ 
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      }, 
+      video: false 
+    });
+    return localStream;
   } catch (err) {
-    console.error("Микрофон не получен:", err);
-    // Если это NotAllowedError, выводим понятный текст
-    if (err.name === "NotAllowedError" || err.message.includes("Permission")) {
+    console.warn("Стандартный getUserMedia не сработал, пробуем через AudioContext...", err);
+    
+    try {
+      // Обход для Firefox: создаем AudioContext и просим микрофон через него
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const source = ctx.createMediaStreamSource(stream);
+      const dest = ctx.createMediaStreamDestination();
+      source.connect(dest);
+      localStream = dest.stream;
+      return localStream;
+    } catch (err2) {
       throw new Error("NO_PERMISSION");
     }
-    throw err;
   }
 }
 
@@ -232,14 +246,14 @@ document.querySelectorAll(".voice-channel").forEach(el => {
       
     } catch (err) {
       if (err.message === "NO_PERMISSION") {
-        // Показываем понятное окно
-        alert("🚫 Сайт не получил доступ к микрофону.\n\n" +
-              "1. Нажми на иконку ЗАМКА слева от адресной строки.\n" +
-              "2. Выбери 'Настройки сайта'.\n" +
-              "3. Найди 'Микрофон' и поставь 'Разрешить'.\n" +
-              "4. Обнови страницу.");
+        // Если это Firefox, даем четкую инструкцию, что делать
+        alert("🚫 Firefox блокирует микрофон.\n\n" +
+              "1. Нажми на иконку ЗАМКА слева от адреса сайта.\n" +
+              "2. Нажми 'Очистить разрешения'.\n" +
+              "3. Обнови страницу (F5).\n" +
+              "4. Когда Firefox спросит доступ к микрофону, нажми 'Разрешить'.");
       } else {
-        alert("Ошибка с микрофоном: " + err.message);
+        alert("Ошибка: " + err.message);
       }
     }
   });
